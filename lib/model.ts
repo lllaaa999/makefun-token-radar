@@ -1,4 +1,4 @@
-// Token Launch Radar v3-dual: Dual-Validated Quantitative Valuation, Peer Launch Odds,
+// Token Launch Radar v4-dual: Dual-Validated Quantitative Valuation, Peer Launch Odds,
 // 758-Protocol Accounting Ledger, and Costed Net-per-Hour Farm Verdicts.
 //
 // Reads the sealed DefiLlama snapshot, accounts for every single protocol in 4 disjoint summing lanes
@@ -154,6 +154,7 @@ export interface LedgerSummary {
   live_priced_total: number;
   live_unpriced_total: number;
   excluded_total: number;
+  excluded_above_floor: number;
   sum_check_total: number;
   zero_leak_verified: boolean;
   excluded_buckets: Array<{ bucket: string; count: number; tvl_usd: number }>;
@@ -259,7 +260,7 @@ export class SnapshotValidationError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'v3-dual';
+export const MODEL_VERSION = 'v4-dual';
 const DAY_MS = 86_400_000;
 const TVL_ANCHOR = 50_000_000;
 const MAX_IMPLIED_USD = 100_000_000_000_000;
@@ -1527,6 +1528,7 @@ export function buildRadarOutput(snapshot: Snapshot): { board: BoardRow[]; datas
       live_priced_total: livePriced.length,
       live_unpriced_total: liveAll.length - livePriced.length,
       excluded_total: excludedRecords.length,
+      excluded_above_floor: excludedRecords.filter((e) => e.tvl_usd >= snapshot.floor_usd).length,
       sum_check_total: sumCheck,
       zero_leak_verified: zeroLeak,
       excluded_buckets: excludedBuckets,
