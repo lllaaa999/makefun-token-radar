@@ -1,4 +1,4 @@
-// Token Launch Radar v4-dual — Calm Dark Editorial Offline Dashboard
+// Token Launch Radar v5-dual — Calm Dark Editorial Offline Dashboard
 // Covers 100% of snapshot.watchlist (40/40 >=$50M recording no token; never ranking CEX,
 // bridges, or wrapped/staked trading tokens like WBTC & Binance staked ETH) + 138 Early = 178;
 // + 164 quarantined + 416 live = 758/758. Live Huber-Ridge dual-holdout, compare & CSV export.
@@ -266,43 +266,43 @@ function renderIntegrityStrip() {
   ));
 }
 
-function renderLedgerCard() {
-  const tot = Math.max(1, L.snapshot_total), W = 420; let x = 0;
+function renderHeroSummary() {
+  const tot = Math.max(1, L.snapshot_total), W = 720; let x = 0;
   const rects = [[L.watchlist_covered, '#10b981'], [L.early_total, '#f59e0b'], [L.live_total, '#64748b'], [L.excluded_total, '#ef4444']].map(([n, c]) => {
-    const w = Math.max(4, Math.round((n / tot) * W)), r = `<rect x="${x}" y="0" width="${Math.min(w, W - x)}" height="9" fill="${c}"/>`; x += w; return r;
+    const w = Math.max(4, Math.round((n / tot) * W)), r = `<rect x="${x}" y="0" width="${Math.min(w, W - x)}" height="6" fill="${c}"/>`; x += w; return r;
   }).join('');
-  const kpi = (d, l, v, c, s) => dv('kpi', h('span', { class: 'kpi-lbl' }, h('i', { class: 'kpi-dot', style: `background:${d}` }), l), sp(`kpi-val tnum ${c}`, v), sp('kpi-sub', s));
-  return sec('card hero-card',
-    h('div', null, tx('div', 'hero-eyebrow', `${L.snapshot_total}-Protocol Ledger · 100% Snapshot Watchlist Rule`), h('h1', { text: `${L.board_total} No-Token-on-Record Protocols Ranked by Implied Value` })),
-    dv('ledger-wrap', parseSvg(`<svg class="bar-svg" viewBox="0 0 ${W} 9" preserveAspectRatio="none" role="img" aria-label="758-protocol ledger">${rects}</svg>`),
-      dv('kpi-strip', kpi('#10b981', 'Watchlist', `${L.watchlist_covered}/${L.watchlist_total}`, 'c-p', '100% snapshot rule'), kpi('#f59e0b', 'Early', String(L.early_total), 'c-a', '$5M–$50M clean'), kpi('#64748b', 'Live Peers', String(L.live_total), '', `${L.live_priced_total} priced`), kpi('#ef4444', 'Quarantined', String(L.excluded_total), 'c-r', `${L.excluded_above_floor || 92} >=$50M traded`))),
-    dv('hero-foot', sp(null, `Rule: ${L.watchlist_covered}/${L.watchlist_total} >=$50M watchlist; ${L.excluded_above_floor || 92} trading CEX/bridges/LSTs (WBTC, Binance staked ETH, USDT0) quarantined`), btn('link-btn', `Inspect ${L.excluded_total}`, () => set({ tab: 'excluded' })))
-  );
-}
-
-function renderValidationCard() {
   const cvCut = Math.round((1 - CLIENT_HO.cvMed / CLIENT_HO.stCv) * 100), wfCut = Math.round((1 - CLIENT_HO.wfMed / CLIENT_HO.stWf) * 100);
-  const W = 360, lx = 68, bw = 188, bars = [['Blind CV', CLIENT_HO.stCv, CLIENT_HO.cvMed, `×${f2(CLIENT_HO.stCv)} → ×${f2(CLIENT_HO.cvMed)}`], ['Walk-Fwd', CLIENT_HO.stWf, CLIENT_HO.wfMed, `×${f2(CLIENT_HO.stWf)} → ×${f2(CLIENT_HO.wfMed)}`]];
-  const body = bars.map(([l, s, m, t], i) => { const y = i * 24 + 2; return `<text x="0" y="${y + 13}" fill="#a3b3c6">${l}</text><rect x="${lx}" y="${y + 2}" width="${Math.round((s / 5.6) * bw)}" height="6" rx="2" fill="#283548"/><rect x="${lx}" y="${y + 10}" width="${Math.round((m / 5.6) * bw)}" height="7.5" rx="2" fill="#34d399"/><text x="${W}" y="${y + 14}" text-anchor="end" fill="#edf2f7">${t}</text>`; }).join('');
-  const kp = (l, v, s) => dv('kpi', sp('kpi-lbl', l), sp('kpi-val lg tnum c-p', v), sp('kpi-sub', s));
-  return sec('card chart-card val-card',
-    dv('row-head', sp('chart-title', 'Dual Held-Out Proof (2× Error Cut vs Starter)'), btn('link-btn', 'Full ablation', () => set({ tab: 'audit' }))),
-    dv('val-kpis', kp('Blind 5-Fold CV', `×${f2(CLIENT_HO.cvMed)}`, `−${cvCut}% vs ×${f2(CLIENT_HO.stCv)}`), kp('Walk-Forward', `×${f2(CLIENT_HO.wfMed)}`, `−${wfCut}% vs ×${f2(CLIENT_HO.stWf)}`), kp('Peer Odds AUC', f2(OM.final_cv_auc), `WF Brier ${OM.final_wf_brier.toFixed(3)}`)),
-    parseSvg(`<svg class="chart-svg" viewBox="0 0 ${W} 50" role="img" aria-label="Held-out error vs starter"><g font-size="10.3" font-weight="700">${body}</g></svg>`),
-    h('div', { class: 'gate-line' }, h('b', { text: 'Value ✓ ' }), 'TVL, Chains, 7d ', h('s', { text: 'Sector Age' }), '  ·  ', h('b', { text: 'Odds ✓ ' }), 'Sector, Age, TVL, 7d ', h('s', { text: 'Chains' }))
+  const kpi = (d, l, v, c, s) => dv('kpi', h('span', { class: 'kpi-lbl' }, d ? h('i', { class: 'kpi-dot', style: `background:${d}` }) : null, l), sp(`kpi-val tnum ${c}`, v), sp('kpi-sub', s));
+  return sec('card hero-card',
+    dv('row-head', dv('ptop', h('h1', { text: `${L.board_total} No-Token-on-Record Protocols` }), sp('hero-sub', `${L.snapshot_total} accounted · 2× error cut vs starter`)),
+      dv('hero-links', btn('link-btn', `Inspect ${L.excluded_total} quarantined`, () => set({ tab: 'excluded' })), btn('link-btn', 'Full ablation', () => set({ tab: 'audit' })))),
+    parseSvg(`<svg class="bar-svg" viewBox="0 0 ${W} 6" preserveAspectRatio="none" role="img" aria-label="758-protocol ledger">${rects}</svg>`),
+    dv('kpi-band',
+      kpi('#10b981', 'Watchlist', `${L.watchlist_covered}/${L.watchlist_total}`, 'c-p', '100% snapshot rule'),
+      kpi('#f59e0b', 'Early', String(L.early_total), 'c-a', '$5M–$50M clean'),
+      kpi('#64748b', 'Live Peers', String(L.live_total), '', `${L.live_priced_total} priced`),
+      kpi('#ef4444', 'Quarantined', String(L.excluded_total), 'c-r', `${L.excluded_above_floor || 92} >=$50M traded`),
+      dv('kpi-div'),
+      kpi(null, 'Blind 5-Fold CV', `×${f2(CLIENT_HO.cvMed)}`, 'c-p', `−${cvCut}% vs ×${f2(CLIENT_HO.stCv)}`),
+      kpi(null, 'Walk-Forward', `×${f2(CLIENT_HO.wfMed)}`, 'c-p', `−${wfCut}% vs ×${f2(CLIENT_HO.stWf)}`),
+      kpi(null, 'Peer Odds AUC', f2(OM.final_cv_auc), 'c-p', `WF Brier ${OM.final_wf_brier.toFixed(3)}`)
+    ),
+    dv('hero-foot',
+      h('span', null, `Rule: ${L.watchlist_covered}/${L.watchlist_total} >=$50M snapshot.watchlist; ${L.excluded_above_floor || 92} trading CEX/bridges/LSTs (WBTC, Binance staked ETH, USDT0) quarantined`),
+      h('span', null, h('b', { text: '✓ ' }), 'TVL, Chains, 7d · Odds Sector, Age, TVL, 7d'))
   );
 }
 
 function renderVerdictCard(all) {
   const vc = { GO: 0, WATCH: 0, WAIT: 0, SKIP: 0 }; all.forEach((r) => { vc[r.econ.verdict]++; });
-  const tot = Math.max(1, all.length), W = 360, c = S.ctrl, cust = isCustom(); let x = 0;
+  const tot = Math.max(1, all.length), W = 440, c = S.ctrl, cust = isCustom(); let x = 0;
   const segs = [['GO', '#10b981', vc.GO], ['WATCH', '#f59e0b', vc.WATCH], ['WAIT', '#818cf8', vc.WAIT], ['SKIP', '#ef4444', vc.SKIP]];
-  const barSvg = segs.map(([, col, n]) => { const w = n ? Math.max(4, Math.round((n / tot) * W)) : 0, r = w ? `<rect x="${x}" y="0" width="${Math.min(w, W - x)}" height="8" fill="${col}"/>` : ''; x += w; return r; }).join('');
+  const barSvg = segs.map(([, col, n]) => { const w = n ? Math.max(4, Math.round((n / tot) * W)) : 0, r = w ? `<rect x="${x}" y="0" width="${Math.min(w, W - x)}" height="6" fill="${col}"/>` : ''; x += w; return r; }).join('');
   const sl = (l, k, mn, mx, st, fm) => { const inp = h('input', { type: 'range', min: mn, max: mx, step: st, value: c[k], 'aria-label': l }); inp.addEventListener('input', () => { c[k] = +inp.value; writeHash(); render(); }); return dv('sbox', h('label', null, sp(null, l), tx('b', 'tnum', fm(c[k]))), inp); };
   return sec(`card chart-card verdict-card${cust ? ' custom' : ''}`,
-    dv('row-head', sp('chart-title', cust ? 'Costed Farm Verdicts (Custom)' : 'Costed Farm Verdicts · Live Sliders'), cust ? btn('btn sm', 'Reset', resetCtrl) : sp('chart-sub', 'Re-runs all 178 rows')),
-    parseSvg(`<svg class="bar-svg" style="height:8px" viewBox="0 0 ${W} 8" preserveAspectRatio="none" role="img" aria-label="Verdict bar">${barSvg}</svg>`),
-    dv('v-pills', segs.map(([k, , n]) => btn(`v-btn tnum ${k.toLowerCase()}`, `${k} ${n}`, () => set({ tab: 'pre-token', verdict: S.verdict === k ? 'all' : k }), { 'aria-pressed': S.verdict === k ? 'true' : 'false' }))),
+    dv('row-head', sp('chart-title', cust ? 'Farm Verdicts (Custom)' : 'Costed Farm Verdicts'),
+      dv('v-pills', segs.map(([k, , n]) => btn(`v-btn tnum ${k.toLowerCase()}`, `${k} ${n}`, () => set({ tab: 'pre-token', verdict: S.verdict === k ? 'all' : k }), { 'aria-pressed': S.verdict === k ? 'true' : 'false' })), cust ? btn('btn sm', 'Reset', resetCtrl) : null)),
+    parseSvg(`<svg class="bar-svg" viewBox="0 0 ${W} 6" preserveAspectRatio="none" role="img" aria-label="Verdict bar">${barSvg}</svg>`),
     dv('slider-grid', sl('Capital', 'capital_usd', 500, 50000, 500, (v) => `$${fmtInt(v)}`), sl('Time Hurdle', 'hurdle_per_hr', 0, 120, 5, (v) => `$${v}/hr`), sl('Airdrop Pool', 'pool_pct', 2, 15, 1, (v) => `${v}%`), sl('Risk Haircut', 'risk_haircut_pct', 0, 50, 5, (v) => `${v}%`))
   );
 }
@@ -483,7 +483,7 @@ function render() {
   const focusId = document.activeElement && document.activeElement.id, caret = focusId === 'q-search' ? document.activeElement.selectionStart : null;
   const body = S.tab === 'pre-token' ? renderBoardTable(filt) : S.tab === 'live' ? renderLiveTable() : S.tab === 'excluded' ? renderExcludedView() : renderAuditView();
   root.textContent = '';
-  root.append(renderMasthead(), renderIntegrityStrip(), h('main', { class: 'shell' }, dv('intel-grid', renderLedgerCard(), renderValidationCard(), renderVerdictCard(all)), renderToolbar(all, filt), renderActiveBar(filt), renderComparePanel(all), body, renderMethodologyFooter()), drawer);
+  root.append(renderMasthead(), renderIntegrityStrip(), h('main', { class: 'shell' }, dv('intel-grid', renderHeroSummary(), renderVerdictCard(all)), renderToolbar(all, filt), renderActiveBar(filt), renderComparePanel(all), body, renderMethodologyFooter()), drawer);
   root.setAttribute('aria-busy', 'false');
   if (focusId === 'q-search') { const el = document.getElementById('q-search'); if (el) { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); } }
   if (S.selected && S.tab === 'pre-token') openDetail(S.selected);

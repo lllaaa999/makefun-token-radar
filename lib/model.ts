@@ -1,4 +1,4 @@
-// Token Launch Radar v4-dual: Dual-Validated Quantitative Valuation, Peer Launch Odds,
+// Token Launch Radar v5-dual: Dual-Validated Quantitative Valuation, Peer Launch Odds,
 // 758-Protocol Accounting Ledger, and Costed Net-per-Hour Farm Verdicts.
 //
 // Reads the sealed DefiLlama snapshot, accounts for every single protocol in 4 disjoint summing lanes
@@ -260,7 +260,7 @@ export class SnapshotValidationError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'v4-dual';
+export const MODEL_VERSION = 'v5-dual';
 const DAY_MS = 86_400_000;
 const TVL_ANCHOR = 50_000_000;
 const MAX_IMPLIED_USD = 100_000_000_000_000;
