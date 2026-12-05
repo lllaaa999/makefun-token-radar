@@ -102,7 +102,6 @@ export interface FarmDefaults {
   pool_pct: number;
   risk_haircut_pct: number;
   active_tvl_share: number;
-  lockup_apr: number;
   outflow_wait_pct: number;
   min_age_wait_days: number;
 }
@@ -124,6 +123,7 @@ export interface FarmEconomics {
   total_cost_usd: number;
   net_profit_usd: number;
   net_per_hr_usd: number;
+  breakeven_cap_usd: number | null;
   verdict: FarmVerdict;
   verdict_reason: string;
 }
@@ -184,6 +184,7 @@ export interface BoardRow {
   verdict: FarmVerdict;
   net_profit_usd: number;
   net_per_hr_usd: number;
+  breakeven_cap_usd: number | null;
   farm_steps: string[];
 }
 
@@ -212,6 +213,7 @@ export interface DashboardRow {
   farm_cost: number;
   farm_net: number;
   farm_hr: number;
+  breakeven_cap_usd: number | null;
   verdict: FarmVerdict;
   verdict_reason: string;
 }
@@ -266,10 +268,9 @@ const MIN_BOARD_ROWS = 100;
 export const FARM_DEFAULTS: FarmDefaults = {
   capital_usd: 5000,
   hurdle_per_hr: 25,
-  pool_pct: 7,
+  pool_pct: 10,
   risk_haircut_pct: 0,
-  active_tvl_share: 0.45,
-  lockup_apr: 0.03,
+  active_tvl_share: 0.35,
   outflow_wait_pct: -10,
   min_age_wait_days: 30,
 };
@@ -1026,13 +1027,19 @@ function recommendedHoldDays(ageDays: number | null): number {
 
 function categorySlippageRate(category: string | null): number {
   const c = (category ?? '').toLowerCase();
-  if (/dex|derivative|perpetual|prediction|option/.test(c)) return 0.0045;
-  if (/lending|cdp|basis|stablecoin|leveraged/.test(c)) return 0.0025;
-  return 0.0012;
+  if (/dex|derivative|perpetual|prediction|option/.test(c)) return 0.0025;
+  if (/lending|cdp|basis|stablecoin|leveraged/.test(c)) return 0.0014;
+  return 0.0008;
+}
+
+function categoryNetDragApr(category: string | null): number {
+  const c = (category ?? '').toLowerCase();
+  // Yield-bearing vaults/lending/RWA/CDP offset most opportunity cost; non-yielding tracks carry higher lockup drag.
+  return /curator|allocator|rwa|yield|lending|basis|cdp/.test(c) ? 0.008 : 0.018;
 }
 
 /**
- * Compute costed net waterfall & GO/WATCH/WAIT/SKIP farm verdict from snapshot & user controls.
+ * Compute costed net waterfall, breakeven capital, and GO/WATCH/WAIT/SKIP verdict from snapshot & controls.
  * Exact arithmetic is mirrored live in dashboard/app.js as sliders move.
  */
 export function evaluateFarmEconomics(
@@ -1047,14 +1054,21 @@ export function evaluateFarmEconomics(
   const touchpoints = Math.min(weeks, 8);
   const activeHours = round2((18 + touchpoints * 7 + 12) / 60);
 
+  const slipRate = categorySlippageRate(protocol.category);
+  const dragApr = categoryNetDragApr(protocol.category);
   const gasCost = round2(txUsd * (6 + touchpoints * 1.2) + (secondary !== null ? 2.5 : 0));
-  const slipCost = round2(controls.capital_usd * categorySlippageRate(protocol.category));
-  const lockupCost = round2(controls.capital_usd * controls.lockup_apr * (holdDays / 365));
+  const slipCost = round2(controls.capital_usd * slipRate);
+  const lockupCost = round2(controls.capital_usd * dragApr * (holdDays / 365));
   const totalCost = round2(gasCost + slipCost + lockupCost);
 
   const poolFrac = (controls.pool_pct / 100) * (1 - controls.risk_haircut_pct / 100);
   const eligibleTvl = Math.max(1, protocol.tvl_usd * controls.active_tvl_share);
-  const grossAirdrop = round2(impliedValueUsd * poolFrac * (controls.capital_usd / eligibleTvl));
+  const grossRate = (impliedValueUsd * poolFrac) / eligibleTvl;
+  const varRate = slipRate + dragApr * (holdDays / 365);
+  const marginRate = grossRate - varRate;
+  const breakevenCap = marginRate > 0 ? Math.max(50, Math.ceil(gasCost / marginRate / 50) * 50) : null;
+
+  const grossAirdrop = round2(controls.capital_usd * grossRate);
   const netProfit = round2(grossAirdrop - totalCost);
   const netPerHr = round2(netProfit / Math.max(0.25, activeHours));
 
@@ -1062,10 +1076,12 @@ export function evaluateFarmEconomics(
   let reason: string;
   if (netProfit <= 0) {
     verdict = 'SKIP';
-    reason = `Negative EV ($${netProfit.toFixed(0)} net: dilution or $${totalCost.toFixed(0)} costs exceed $${grossAirdrop.toFixed(0)} gross)`;
+    reason = breakevenCap !== null
+      ? `Negative EV ($${netProfit.toFixed(0)} net); needs >=$${breakevenCap.toLocaleString('en-US')} to clear fixed gas`
+      : `Diluted TVL/low token odds: variable slippage+drag exceeds gross airdrop rate`;
   } else if (protocol.change_7d !== null && protocol.change_7d <= controls.outflow_wait_pct) {
     verdict = 'WAIT';
-    reason = `7d TVL outflow (${protocol.change_7d.toFixed(1)}% <= ${controls.outflow_wait_pct}%): pause entry until TVL stabilizes`;
+    reason = `7d TVL outflow (${protocol.change_7d.toFixed(1)}% <= ${controls.outflow_wait_pct}%): wait for stabilization`;
   } else if (ageDays !== null && ageDays < controls.min_age_wait_days) {
     verdict = 'WAIT';
     reason = `New deployment (${ageDays}d < ${controls.min_age_wait_days}d): wait for audit maturity`;
@@ -1092,6 +1108,7 @@ export function evaluateFarmEconomics(
     total_cost_usd: totalCost,
     net_profit_usd: netProfit,
     net_per_hr_usd: netPerHr,
+    breakeven_cap_usd: breakevenCap,
     verdict,
     verdict_reason: reason,
   };
@@ -1204,7 +1221,9 @@ function coreCategoryStep(p: SnapshotProtocol, econ: FarmEconomics): FarmStepDet
 }
 
 /**
- * Build a concrete, costed 6-step farm playbook including explicit exit trigger and net-per-hour summary.
+ * Build a concrete, protocol-tailored 8-step costed farm playbook covering wallet isolation,
+ * dilution/audit screening, category entry, cross-chain/anti-Sybil hygiene, cadence, hold budget,
+ * quantitative exit stops, and net-per-hour audit.
  */
 export function buildFarmPlan(p: SnapshotProtocol, ageDays: number | null, econ: FarmEconomics): FarmStepDetail[] {
   const capStr = `$${econ.capital_usd.toLocaleString('en-US')}`;
@@ -1212,73 +1231,89 @@ export function buildFarmPlan(p: SnapshotProtocol, ageDays: number | null, econ:
   const wkGas = round2(Math.max(0.08, econ.tx_usd * 1.2));
   const claimGas = round2(Math.max(0.15, econ.tx_usd * 2));
   const touchpoints = Math.min(Math.max(4, Math.round(econ.hold_days / 7)), 8);
+  const shareBps = round2((econ.capital_usd / Math.max(1, p.tvl_usd)) * 10000);
+  const beStr = econ.breakeven_cap_usd !== null ? `$${econ.breakeven_cap_usd.toLocaleString('en-US')} breakeven` : 'diluted below cost';
 
   const step1: FarmStepDetail = {
-    title: `Provision isolated farming wallet on ${econ.primary_chain}`,
+    title: `Provision isolated wallet on ${econ.primary_chain}`,
     action:
-      `Fund a fresh wallet isolated from main custody with ${capStr} USDC plus ${econ.gas_asset} gas on ${econ.primary_chain}` +
+      `Create a dedicated wallet separate from main custody and fund ${capStr} USDC plus ${econ.gas_asset} gas on ${econ.primary_chain}` +
       (econ.secondary_chain !== null
         ? ` (lowest-fee route among ${p.chains.length} chains; earmark 25% for ${econ.secondary_chain}).`
         : ` (protocol's sole active chain).`),
-    cost: `~$${fundGas.toFixed(2)} transfer & gas buffer`,
-    time: '8 min',
+    cost: `~$${fundGas.toFixed(2)} transfer buffer`,
+    time: '6 min',
   };
-
-  const step2 = coreCategoryStep(p, econ);
 
   const fl = p.change_7d;
-  const step3: FarmStepDetail =
-    econ.secondary_chain !== null && p.chains.length >= 3
-      ? {
-          title: `Secondary-chain touchpoint on ${econ.secondary_chain}`,
-          action: `Deploy $${Math.round(econ.capital_usd * 0.25).toLocaleString('en-US')} into a secondary ${p.name} pool on ${econ.secondary_chain} and run ${touchpoints} periodic rebalances or harvests to qualify for multi-chain tiers.`,
-          cost: `~$${round2(wkGas * touchpoints + 2.5).toFixed(2)} bridge & cadence gas`,
-          time: `${touchpoints * 7} min total`,
-        }
-      : fl !== null && fl <= -10
-        ? {
-            title: 'Staged entry under active TVL outflow',
-            action: `7d TVL fell ${fl.toFixed(1)}%: hold off full sizing until 7d flow turns >-5%, then enter in two 50% tranches 7 days apart after verifying withdrawal liquidity.`,
-            cost: `~$${round2(wkGas * touchpoints).toFixed(2)} staged gas`,
-            time: `${touchpoints * 7} min total`,
-          }
-        : {
-            title: 'Maintain organic weekly touchpoints',
-            action: `Execute 1 organic qualifying action on ${p.name} (${econ.primary_chain}) every 7-10 days (${touchpoints} touchpoints: harvest, top-up, or governance vote) to clear Sybil filters cheaply.`,
-            cost: `~$${round2(wkGas * touchpoints).toFixed(2)} cadence gas`,
-            time: `${touchpoints * 7} min total`,
-          };
-
   const ageNote =
     ageDays !== null && ageDays < 90
-      ? `Protocol is ${ageDays}d old: cap exposure and verify audit/multisig status bi-weekly.`
+      ? `Young protocol (${ageDays}d): inspect audit/multisig before committing full size.`
       : ageDays === null
-        ? 'Listing date unreported: verify contract deployment age on-chain before scaling.'
-        : `Operated ${ageDays}d pre-token: holding across 2+ monthly epochs secures snapshot continuity.`;
-
-  const step4: FarmStepDetail = {
-    title: `Hold across ${econ.hold_days}-day snapshot window`,
-    action: `Keep principal deployed for ${econ.hold_days} days without full withdrawal resets. ${ageNote}`,
-    cost: `$${econ.lockup_cost_usd.toFixed(2)} lockup risk cost (3% APR spread)`,
-    time: `${econ.hold_days} days hold`,
+        ? 'Listing date unlisted: verify on-chain contract age prior to deposit.'
+        : `Mature pre-token track record (${ageDays}d live).`;
+  const step2: FarmStepDetail = {
+    title: `Verify TVL dilution & audit screen (${beStr})`,
+    action: `At ${capStr} your deposit represents ${shareBps < 0.01 ? '<0.01' : shareBps.toFixed(2)} bps of $${Math.round(p.tvl_usd / 1e6)}M TVL (7d flow ${fl === null ? 'n/a' : `${fl >= 0 ? '+' : ''}${fl.toFixed(1)}%`}). ${ageNote}`,
+    cost: '$0 verification',
+    time: '5 min',
   };
 
-  const step5: FarmStepDetail = {
-    title: 'Monitor exit trigger & unwind cleanly',
-    action: `Trigger early exit if 7d TVL drops >15% or peg/utilization degrades; otherwise verify claim on ${p.name}'s official domain, repay any borrow first, and withdraw principal.`,
-    cost: `~$${claimGas.toFixed(2)} unwind & claim gas`,
-    time: '12 min at exit',
+  const step3 = coreCategoryStep(p, econ);
+
+  const step4: FarmStepDetail =
+    econ.secondary_chain !== null
+      ? {
+          title: `Anti-Sybil secondary route on ${econ.secondary_chain}`,
+          action: `Bridge or allocate $${Math.round(econ.capital_usd * 0.25).toLocaleString('en-US')} into a secondary ${p.name} pool on ${econ.secondary_chain} across a different day/gas block to qualify for multi-chain tiers.`,
+          cost: `~$${round2(2.5 + wkGas * 2).toFixed(2)} bridge & gas`,
+          time: '10 min',
+        }
+      : {
+          title: 'Anti-Sybil multi-tx spacing on primary chain',
+          action: `Split initial deposit into 2 staggered entries 48h apart on ${econ.primary_chain} and retain native gas history so the wallet clears single-tx Sybil filters.`,
+          cost: `~$${round2(wkGas * 2).toFixed(2)} extra tx gas`,
+          time: '8 min',
+        };
+
+  const step5: FarmStepDetail =
+    fl !== null && fl <= -10
+      ? {
+          title: 'Pause scaling & track outflow recovery',
+          action: `7d TVL dropped ${fl.toFixed(1)}%: pause fresh capital until 7d flow recovers above -5%, keeping only 1 lightweight bi-weekly verification touchpoint (${touchpoints} checks).`,
+          cost: `~$${round2(wkGas * touchpoints).toFixed(2)} light cadence gas`,
+          time: `${touchpoints * 5} min total`,
+        }
+      : {
+          title: `Run ${touchpoints} organic epoch touchpoints`,
+          action: `Complete 1 qualifying action on ${p.name} (${econ.primary_chain}) every 7-10 days (harvest, small top-up, rebalance, or governance vote) to maintain continuous epoch activity.`,
+          cost: `~$${round2(wkGas * touchpoints).toFixed(2)} cadence gas`,
+          time: `${touchpoints * 5} min total`,
+        };
+
+  const step6: FarmStepDetail = {
+    title: `Hold across ${econ.hold_days}-day snapshot window`,
+    action: `Keep principal deployed intact across ${econ.hold_days} days (2+ monthly epochs) without full withdrawal resets so time-weighted point multipliers remain unbroken.`,
+    cost: `$${econ.lockup_cost_usd.toFixed(2)} net capital drag`,
+    time: `${econ.hold_days}d hold`,
+  };
+
+  const step7: FarmStepDetail = {
+    title: 'Enforce quantitative exit & stop-loss triggers',
+    action: `Unwind early if 7d TVL drops >15%, stable/receipt peg slips >1.5%, or utilization exceeds 92%; always repay any active borrow/CDP debt before withdrawing collateral.`,
+    cost: `~$${claimGas.toFixed(2)} unwind gas`,
+    time: '10 min at exit',
   };
 
   const netSign = econ.net_profit_usd >= 0 ? '+' : '';
-  const step6: FarmStepDetail = {
-    title: `Costed verdict: ${econ.verdict} (${netSign}$${econ.net_per_hr_usd.toFixed(0)}/hr)`,
-    action: `Waterfall at ${capStr} capital: $${econ.gross_airdrop_usd.toFixed(2)} gross expected airdrop minus $${econ.gas_cost_usd.toFixed(2)} gas, $${econ.slippage_cost_usd.toFixed(2)} slippage, and $${econ.lockup_cost_usd.toFixed(2)} lockup cost = ${netSign}$${econ.net_profit_usd.toFixed(2)} net. ${econ.verdict_reason}.`,
-    cost: `$${econ.total_cost_usd.toFixed(2)} total all-in cost`,
-    time: `${econ.active_hours.toFixed(2)} hrs active`,
+  const step8: FarmStepDetail = {
+    title: `Verify claim & audit verdict: ${econ.verdict} (${netSign}$${econ.net_per_hr_usd.toFixed(0)}/hr)`,
+    action: `Claim only via ${p.name}'s verified domain. Waterfall at ${capStr}: $${econ.gross_airdrop_usd.toFixed(2)} gross − $${econ.gas_cost_usd.toFixed(2)} gas − $${econ.slippage_cost_usd.toFixed(2)} slip − $${econ.lockup_cost_usd.toFixed(2)} drag = ${netSign}$${econ.net_profit_usd.toFixed(2)} net (${beStr}). ${econ.verdict_reason}.`,
+    cost: `$${econ.total_cost_usd.toFixed(2)} all-in cost`,
+    time: `${econ.active_hours.toFixed(2)}h active`,
   };
 
-  return [step1, step2, step3, step4, step5, step6];
+  return [step1, step2, step3, step4, step5, step6, step7, step8];
 }
 
 export function formatFarmStepForBoard(step: FarmStepDetail): string {
@@ -1389,6 +1424,7 @@ export function buildRadarOutput(snapshot: Snapshot): { board: BoardRow[]; datas
     verdict: entry.econ.verdict,
     net_profit_usd: entry.econ.net_profit_usd,
     net_per_hr_usd: entry.econ.net_per_hr_usd,
+    breakeven_cap_usd: entry.econ.breakeven_cap_usd,
     farm_steps: entry.steps.map(formatFarmStepForBoard),
   }));
 
@@ -1417,6 +1453,7 @@ export function buildRadarOutput(snapshot: Snapshot): { board: BoardRow[]; datas
     farm_cost: entry.econ.total_cost_usd,
     farm_net: entry.econ.net_profit_usd,
     farm_hr: entry.econ.net_per_hr_usd,
+    breakeven_cap_usd: entry.econ.breakeven_cap_usd,
     verdict: entry.econ.verdict,
     verdict_reason: entry.econ.verdict_reason,
   }));
