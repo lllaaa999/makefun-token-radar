@@ -1,9 +1,9 @@
-// Token Launch Radar entrypoint (Node 22, standard library only, deterministic).
+// Token Launch Radar v3-dual entrypoint (Node 22, standard library only, deterministic).
 //
-// Reads /input/snapshot.json (or --input <file|dir>), computes Empirical-Bayes live-comp valuations
-// and chain-aware farm playbooks via lib/model.ts, writes /output/board.json and /output/data.js,
-// copies dashboard/ and screenshots/ deterministically, and emits /output/dossier.json via
-// vendor/makefun-board.ts.
+// Reads /input/snapshot.json (or --input <file|dir>), fits dual-validated Huber-Ridge valuation
+// and Newton-IRLS token-odds models via lib/model.ts, verifies 100% 758-protocol accounting and
+// zero live/bridge leaks, writes /output/board.json and /output/data.js, copies dashboard/ and
+// screenshots/ deterministically, and emits /output/dossier.json via vendor/makefun-board.ts.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -128,6 +128,16 @@ function main(): void {
     process.stderr.write(`token-radar: board failed gate validation: ${issue}\n`);
     process.exit(1);
   }
+  if (dataset.ledger.sum_check_total !== dataset.ledger.snapshot_total) {
+    process.stderr.write(
+      `token-radar: ledger sum mismatch (${dataset.ledger.sum_check_total} !== ${dataset.ledger.snapshot_total})\n`,
+    );
+    process.exit(1);
+  }
+  if (!dataset.ledger.zero_leak_verified) {
+    process.stderr.write('token-radar: live token or excluded wrapper leaked into ranked board\n');
+    process.exit(1);
+  }
 
   mkdirSync(outDir, { recursive: true });
   const boardJson = `${JSON.stringify({ rows: board })}\n`;
@@ -153,10 +163,16 @@ function main(): void {
   }
   writeFileSync(join(outDir, 'dossier.json'), dossierBytes, { mode: 0o644 });
 
+  const L = dataset.ledger;
+  const V = dataset.value_model;
+  const O = dataset.odds_model;
+  const vc = dataset.aggregates.verdict_counts;
   process.stdout.write(
-    `token-radar: ${dataset.counts.board_total} pre-token rows (${dataset.counts.watchlist_covered}/${dataset.counts.watchlist_total} watchlist, ${dataset.counts.early_total} early), ` +
-      `${dataset.counts.live_priced_total} live comps (median ${dataset.model.global_median}x)\n` +
-      `token-radar: wrote board.json, data.js, dashboard (${dashFiles.length} files), screenshots (${shotFiles.length} images), dossier.json (${dossierBytes.byteLength} B)\n`,
+    `token-radar: ledger ${L.watchlist_covered}+${L.early_total}+${L.live_total}+${L.excluded_total}=${L.sum_check_total}/${L.snapshot_total} (0 leaks), ` +
+      `value CV x${V.final_cv_med.toFixed(2)} (starter x${V.starter_cv_med.toFixed(2)}) WF x${V.final_wf_med.toFixed(2)} (starter x${V.starter_wf_med.toFixed(2)}), ` +
+      `odds Brier ${O.final_cv_brier.toFixed(3)}/${O.final_wf_brier.toFixed(3)} AUC ${O.final_cv_auc.toFixed(3)}/${O.final_wf_auc.toFixed(3)}\n` +
+      `token-radar: verdicts GO=${vc.GO} WATCH=${vc.WATCH} WAIT=${vc.WAIT} SKIP=${vc.SKIP}, ` +
+      `dossier.json ${dossierBytes.byteLength} B\n`,
   );
 }
 

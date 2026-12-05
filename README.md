@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/lllaaa999/makefun-token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/lllaaa999/makefun-token-radar/reward.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Live-comp calibrated pre-token launch radar and offline institutional dashboard built for make.fun's **token-radar-01** competition. Calibrates category MCap/TVL multiples empirically from the snapshot's own priced live-token peers via log-space Empirical-Bayes shrinkage, scores all 40 watchlist protocols plus 138 clean sub-$50M early-radar protocols using TVL, 7-day momentum, pre-token age, and multi-chain footprint, and generates chain-aware 5-step farm playbooks with explicit capital, gas, and time budgets.
+Dual-validated pre-token launch radar and offline institutional dashboard built for make.fun's **token-radar-01** competition. Accounts for all **758/758** DefiLlama snapshot protocols in four disjoint lanes (40 strict watchlist + 138 clean early-radar + 416 live peers + 164 explicitly excluded CEX/bridge/LST/wrapper/parent-protocol records, zero leaks), fits Huber-Ridge log-log valuation (`×3.13` blind 5-fold CV vs starter `×5.11`; `×2.63` walk-forward vs starter `×5.29`) and L2 Newton-IRLS peer token odds (`0.212/0.194` Brier, `0.71` AUC) keeping only terms that pass both held-out tests, plots every protocol beside its held-out live peers with an odds step-down arrow and costed net waterfall, and re-runs `GO / WATCH / WAIT / SKIP` net-per-hour farm verdicts live via interactive sliders.
 
 ## Run it
 
